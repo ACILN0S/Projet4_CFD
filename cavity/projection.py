@@ -13,9 +13,11 @@ Toutes les briques (opérateurs, Poisson, pas de temps, boucle en temps, critèr
 viennent de cavity/common.py ; ce fichier ne contient que le pas de temps propre à M1.
 """
 import numpy as np
+from numba import njit
 
-from cavity.common import (advection, apply_velocity_bc, laplacian, lid_velocity, make_grid,
-                           march_to_steady, solve_poisson, time_step)
+from cavity.common import (BC_CODES, NEUMANN_GHOST, _apply_velocity_bc_kernel, _conjugate_gradient,
+                           _diagnostics, _euler_update, _lid_velocity, advection, apply_velocity_bc,
+                           laplacian, lid_velocity, make_grid, march_to_steady, solve_poisson, time_step)
 
 
 def divergence_all_nodes(u, v, h):
@@ -72,6 +74,72 @@ def projection_step(u, v, p, t, dt, h, nu, scheme, cg_tol, pressure_bc="neumann_
     return u_new, v_new, p_new, n_iter
 
 
+@njit(cache=True)
+def _pressure_rhs(u, v, h, dt, mode, w1d, b):
+    """Second membre b du système de pression A p = b (version compilée de divergence_all_nodes + la
+    préparation de solve_poisson), en remplissant b en place.
+
+    rhs = (1/Δt) ∇·u* ; dérivées comme np.gradient(edge_order=2) : centrées d'ordre 2 dedans, décentrées
+    d'ordre 2 aux parois (workshop 11.2, éq. 11.10). Puis compatibilité (moyenne retirée, pondérée par les
+    trapèzes en NEUMANN_GHOST) et b = -W rhs (NEUMANN_GHOST) ou b = -rhs aux nœuds intérieurs (NEUMANN).
+    """
+    n = u.shape[0] - 1
+    a0, b0, c0 = -1.5 / h, 2.0 / h, -0.5 / h      # décentré avant d'ordre 2 (comme np.gradient)
+    aN, bN, cN = 0.5 / h, -2.0 / h, 1.5 / h        # décentré arrière d'ordre 2
+    ghost = mode == NEUMANN_GHOST
+    lo, hi = (0, n + 1) if ghost else (1, n)
+    total = 0.0
+    weight = 0.0
+    for i in range(lo, hi):
+        for j in range(lo, hi):
+            if i == 0:
+                dudx = a0 * u[0, j] + b0 * u[1, j] + c0 * u[2, j]
+            elif i == n:
+                dudx = aN * u[n - 2, j] + bN * u[n - 1, j] + cN * u[n, j]
+            else:
+                dudx = (u[i + 1, j] - u[i - 1, j]) / (2.0 * h)
+            if j == 0:
+                dvdy = a0 * v[i, 0] + b0 * v[i, 1] + c0 * v[i, 2]
+            elif j == n:
+                dvdy = aN * v[i, n - 2] + bN * v[i, n - 1] + cN * v[i, n]
+            else:
+                dvdy = (v[i, j + 1] - v[i, j - 1]) / (2.0 * h)
+            rhs = (dudx + dvdy) / dt
+            b[i, j] = rhs
+            w = w1d[i] * w1d[j]
+            total += w * rhs
+            weight += w
+    mean = total / weight                           # compatibilité : ∫∫ rhs dS = 0 (ou somme nulle)
+    for i in range(lo, hi):
+        for j in range(lo, hi):
+            b[i, j] = -(w1d[i] * w1d[j]) * (b[i, j] - mean)
+
+
+@njit(cache=True)
+def _m1_predict(u, v, u_star, v_star, b, t, h, dt, nu, upwind, mode, w1d):
+    """Étapes 1 et début de 2 d'un pas de M1, compilées (mêmes formules que projection_step) :
+    prédiction u*, v* (Euler explicite, advection + diffusion), vitesses de paroi à t + Δt, puis second
+    membre b de l'équation de pression. Écrit u_star, v_star, b en place ; renvoie U_t(t + Δt)."""
+    _euler_update(u_star, u, u, v, h, nu, dt, upwind)
+    _euler_update(v_star, v, u, v, h, nu, dt, upwind)
+    u_lid = _lid_velocity(t + dt)
+    _apply_velocity_bc_kernel(u_star, v_star, u_lid)
+    _pressure_rhs(u_star, v_star, h, dt, mode, w1d, b)
+    return u_lid
+
+
+@njit(cache=True)
+def _m1_correct(u, v, u_star, v_star, p, h, dt, nu, u_lid):
+    """Étape 3 d'un pas de M1, compilée : u^{n+1} = u* - Δt ∇p (gradient centré, nœuds intérieurs),
+    en place dans u_star, v_star ; puis K, P et ||R|| (u, v = état du temps t). Renvoie (K, P, ||R||)."""
+    n = u.shape[0] - 1
+    for i in range(1, n):
+        for j in range(1, n):
+            u_star[i, j] -= dt * (p[i + 1, j] - p[i - 1, j]) / (2.0 * h)
+            v_star[i, j] -= dt * (p[i, j + 1] - p[i, j - 1]) / (2.0 * h)
+    return _diagnostics(u_star, u, v_star, v, h, nu, dt, u_lid)
+
+
 def run_projection(n_cells, reynolds, scheme="centered", cg_tol=1e-8,
                    residual_tol=1e-2, t_ref=10.0, t_max=200.0, pressure_bc="neumann_ghost", dt=None):
     """Lance M1 depuis le repos jusqu'au stationnaire (ou jusqu'à t_max).
@@ -103,16 +171,38 @@ def run_projection(n_cells, reynolds, scheme="centered", cg_tol=1e-8,
     elif dt > dt_stable:
         raise ValueError(f"Δt = {dt:.3e} dépasse la limite de stabilité {dt_stable:.3e} (N = {n_cells}, Re = {reynolds})")
 
+    if scheme not in ("centered", "upwind"):
+        raise ValueError(f"schéma d'advection inconnu : {scheme!r}")
+    if pressure_bc not in ("neumann", "neumann_ghost"):
+        raise ValueError(f"condition de pression inconnue : {pressure_bc!r}")
+    mode = BC_CODES[pressure_bc]
+
     # Départ du repos : u = v = p = 0 (et U_t(0) = 0, cohérent avec la rampe).
-    zeros = np.zeros((n_cells + 1, n_cells + 1))
-    state = {"u": zeros.copy(), "v": zeros.copy(), "p": zeros.copy()}
+    # Tous les tableaux sont alloués une fois ; à chaque pas, (u, v) et (u*, v*) échangent leurs rôles.
+    shape = (n_cells + 1, n_cells + 1)
+    fields = [np.zeros(shape) for _ in range(4)]  # u, v (temps t), u*, v* (deviennent u, v à t + Δt)
+    p = np.zeros(shape)
+    b, r, ad, d = (np.zeros(shape) for _ in range(4))     # second membre et travail du gradient conjugué
+    w1d = np.ones(n_cells + 1)                    # poids des trapèzes (NEUMANN_GHOST), 1 sinon
+    if mode == NEUMANN_GHOST:
+        w1d[0] = w1d[-1] = 0.5
+    n_unknowns = (n_cells + 1) ** 2 if mode == NEUMANN_GHOST else (n_cells - 1) ** 2
+    max_iter = 10 * n_unknowns
+    upwind = scheme == "upwind"
 
-    def step(s, t):
-        u, v, p, n_iter = projection_step(s["u"], s["v"], s["p"], t, dt, h, nu, scheme, cg_tol,
-                                          pressure_bc)
-        return {"u": u, "v": v, "p": p}, n_iter
+    def step(t):
+        """Un pas de M1 (même calcul que projection_step), en place. Renvoie (itérations, K, P, ||R||)."""
+        u, v, u_star, v_star = fields
+        u_lid = _m1_predict(u, v, u_star, v_star, b, t, h, dt, nu, upwind, mode, w1d)
+        n_iter, _ = _conjugate_gradient(b, p, h, mode, cg_tol, max_iter, r, ad, d)   # départ à chaud
+        if n_iter < 0:
+            return n_iter, 0.0, 0.0, 0.0
+        kin, power, residual = _m1_correct(u, v, u_star, v_star, p, h, dt, nu, u_lid)
+        fields[:] = [u_star, v_star, u, v]        # le nouvel état devient l'état courant
+        return n_iter, kin, power, residual
 
-    state, info = march_to_steady(step, state, h, dt, nu, residual_tol, t_ref, t_max,
-                                  label=f"M1 (N = {n_cells}, Re = {reynolds})")
+    info = march_to_steady(step, dt, residual_tol, t_ref, t_max,
+                           label=f"M1 (N = {n_cells}, Re = {reynolds})")
+    state = {"u": fields[0], "v": fields[1], "p": p}
     return {"method": "M1", "scheme": scheme, "pressure_bc": pressure_bc, "N": n_cells, "Re": reynolds,
             "nu": nu, "x": x, "y": y, "h": h, "dt": dt, "cg_tol": cg_tol, **state, **info}

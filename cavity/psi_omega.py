@@ -16,9 +16,11 @@ Toutes les briques (opérateurs, Poisson, pas de temps, boucle en temps, critèr
 viennent de cavity/common.py, comme pour M1 ; ce fichier ne contient que le pas de temps propre à M2.
 """
 import numpy as np
+from numba import njit
 
-from cavity.common import (advection, apply_velocity_bc, laplacian, lid_velocity, make_grid,
-                           march_to_steady, solve_poisson, time_step)
+from cavity.common import (DIRICHLET, _apply_velocity_bc_kernel, _conjugate_gradient, _diagnostics,
+                           _euler_update, _lid_velocity, advection, apply_velocity_bc, laplacian,
+                           lid_velocity, make_grid, march_to_steady, solve_poisson, time_step)
 
 
 def velocity_from_streamfunction(psi, h, u_lid):
@@ -84,6 +86,43 @@ def psi_omega_step(omega, psi, u, v, t, dt, h, nu, scheme, cg_tol):
     return omega_new, psi_new, u_new, v_new, n_iter
 
 
+@njit(cache=True)
+def _m2_transport(omega, u, v, omega_new, b, h, dt, nu, upwind):
+    """Étape 1 d'un pas de M2, compilée (mêmes formules que psi_omega_step) : transport de ω (Euler
+    explicite) aux nœuds intérieurs avec u, v et ω de paroi du temps t, puis second membre du Poisson
+    Δψ = -ω écrit sous la forme A ψ = b avec A = -Δ_h, donc b = ω aux nœuds intérieurs (b nul au bord)."""
+    n = omega.shape[0] - 1
+    _euler_update(omega_new, omega, u, v, h, nu, dt, upwind)
+    for i in range(1, n):
+        for j in range(1, n):
+            b[i, j] = -(-omega_new[i, j])
+
+
+@njit(cache=True)
+def _m2_finish(psi, omega_new, u, v, u_new, v_new, t, h, dt, nu):
+    """Étapes 3 et 4 d'un pas de M2, compilées : vitesses u = ∂ψ/∂y, v = -∂ψ/∂x (centré) avec parois
+    imposées à t + Δt, vorticité de paroi par Thom (mêmes formules que apply_thom_wall_vorticity, coins
+    à 0), puis K, P et ||R|| (u, v = état du temps t). Renvoie (K, P, ||R||)."""
+    n = psi.shape[0] - 1
+    h2 = h * h
+    u_lid = _lid_velocity(t + dt)
+    for i in range(1, n):
+        for j in range(1, n):
+            u_new[i, j] = (psi[i, j + 1] - psi[i, j - 1]) / (2.0 * h)
+            v_new[i, j] = -(psi[i + 1, j] - psi[i - 1, j]) / (2.0 * h)
+    _apply_velocity_bc_kernel(u_new, v_new, u_lid)
+    for k in range(1, n):
+        omega_new[k, n] = -2.0 * psi[k, n - 1] / h2 - 2.0 * u_lid / h     # couvercle
+        omega_new[k, 0] = -2.0 * psi[k, 1] / h2                           # bas
+        omega_new[0, k] = -2.0 * psi[1, k] / h2                           # gauche
+        omega_new[n, k] = -2.0 * psi[n - 1, k] / h2                       # droite
+    omega_new[0, 0] = 0.0
+    omega_new[0, n] = 0.0
+    omega_new[n, 0] = 0.0
+    omega_new[n, n] = 0.0
+    return _diagnostics(u_new, u, v_new, v, h, nu, dt, u_lid)
+
+
 def run_psi_omega(n_cells, reynolds, scheme="centered", cg_tol=1e-8,
                   residual_tol=1e-2, t_ref=10.0, t_max=200.0, dt=None):
     """Lance M2 depuis le repos jusqu'au stationnaire (ou jusqu'à t_max).
@@ -103,16 +142,31 @@ def run_psi_omega(n_cells, reynolds, scheme="centered", cg_tol=1e-8,
     elif dt > dt_stable:
         raise ValueError(f"Δt = {dt:.3e} dépasse la limite de stabilité {dt_stable:.3e} (N = {n_cells}, Re = {reynolds})")
 
+    if scheme not in ("centered", "upwind"):
+        raise ValueError(f"schéma d'advection inconnu : {scheme!r}")
+
     # Départ du repos : ω = ψ = u = v = 0.
-    zeros = np.zeros((n_cells + 1, n_cells + 1))
-    state = {"omega": zeros.copy(), "psi": zeros.copy(), "u": zeros.copy(), "v": zeros.copy()}
+    # Tous les tableaux sont alloués une fois ; à chaque pas, ancien et nouvel état échangent leurs rôles.
+    shape = (n_cells + 1, n_cells + 1)
+    fields = [np.zeros(shape) for _ in range(6)]  # ω, u, v (temps t), puis ω, u, v (temps t + Δt)
+    psi = np.zeros(shape)
+    b, r, ad, d = (np.zeros(shape) for _ in range(4))     # second membre et travail du gradient conjugué
+    max_iter = 10 * (n_cells - 1) ** 2
+    upwind = scheme == "upwind"
 
-    def step(s, t):
-        omega, psi, u, v, n_iter = psi_omega_step(s["omega"], s["psi"], s["u"], s["v"],
-                                                  t, dt, h, nu, scheme, cg_tol)
-        return {"omega": omega, "psi": psi, "u": u, "v": v}, n_iter
+    def step(t):
+        """Un pas de M2 (même calcul que psi_omega_step), en place. Renvoie (itérations, K, P, ||R||)."""
+        omega, u, v, omega_new, u_new, v_new = fields
+        _m2_transport(omega, u, v, omega_new, b, h, dt, nu, upwind)
+        n_iter, _ = _conjugate_gradient(b, psi, h, DIRICHLET, cg_tol, max_iter, r, ad, d)  # départ à chaud
+        if n_iter < 0:
+            return n_iter, 0.0, 0.0, 0.0
+        kin, power, residual = _m2_finish(psi, omega_new, u, v, u_new, v_new, t, h, dt, nu)
+        fields[:] = [omega_new, u_new, v_new, omega, u, v]   # le nouvel état devient l'état courant
+        return n_iter, kin, power, residual
 
-    state, info = march_to_steady(step, state, h, dt, nu, residual_tol, t_ref, t_max,
-                                  label=f"M2 (N = {n_cells}, Re = {reynolds})")
+    info = march_to_steady(step, dt, residual_tol, t_ref, t_max,
+                           label=f"M2 (N = {n_cells}, Re = {reynolds})")
+    state = {"omega": fields[0], "psi": psi, "u": fields[1], "v": fields[2]}
     return {"method": "M2", "scheme": scheme, "N": n_cells, "Re": reynolds, "nu": nu,
             "x": x, "y": y, "h": h, "dt": dt, "cg_tol": cg_tol, **state, **info}
