@@ -145,4 +145,9 @@ def apply(slide, groups=None, transition="fade"):
         sld.insert(idx, etree.fromstring(TRANSITIONS[transition].format(ns=NSDECL)))
         idx += 1
     if groups:
+        # un groupe (panneau = filets + texte) s'anime d'un bloc, sans liste de construction par paragraphe
+        grp = {sh.shape_id for sh in slide.shapes if sh.shape_type in (6, 13)}   # GROUP, PICTURE
+        groups = [{**g, "items": [it if it[0] not in grp else
+                                  (*it[:4], {**(it[4] if len(it) > 4 else {}), "bld": "pic"})
+                                  for it in g["items"]]} for g in groups]
         sld.insert(idx, timing_xml(groups))
