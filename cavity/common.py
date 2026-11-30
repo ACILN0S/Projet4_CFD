@@ -7,19 +7,17 @@ Rôle : tout ce que M1 et M2 partagent, écrit une seule fois.
     - pas de temps tiré des limites de stabilité du cours ;
     - diagnostics imposés par l'énoncé : K(t) et P(t).
 
-Conventions (cf. docs/pseudocode.md) :
+Conventions :
     - adimensionnement L = U = ρ = 1, donc ν = 1/Re ;
     - nœuds (x_i, y_j) = (i h, j h), i, j = 0..N, h = 1/N ; les nœuds de bord sont SUR les parois ;
     - tableaux numpy de forme (N+1, N+1), indexés [i, j] ↔ (x, y) ;
     - « intérieur » = nœuds i, j = 1..N-1, tableau de forme (N-1, N-1) ; l'élément [i-1, j-1] d'un
       tableau intérieur correspond au nœud (i, j).
 
-Numba (recommandé par le prof) : les noyaux coûteux sont décorés par @njit, qui les compile en code
+Numba : les noyaux coûteux sont décorés par @njit, qui les compile en code
 machine à leur premier appel (cache=True : la compilation est gardée sur disque d'une session à l'autre).
-On peut alors écrire des boucles explicites sur i et j, qui reprennent mot pour mot les formules du
-cours, sans le surcoût de numpy à chaque opération. Pas de fastmath : on garde l'arithmétique exacte
-IEEE, donc les mêmes résultats (aux arrondis près) qu'une version numpy. Les fonctions publiques
-(sans tiret bas) vérifient leurs arguments en Python pur, puis appellent le noyau compilé.
+On peut alors écrire des boucles explicites sur i et j, sans le surcoût de numpy à chaque opération. Les fonctions publiques (sans tiret bas) vérifient
+leurs arguments en Python pur, puis appellent le noyau compilé.
 """
 import time
 
@@ -36,7 +34,7 @@ def make_grid(n_cells):
 
     Entrée : n_cells = N, nombre d'intervalles par direction.
     Sorties : x, y de forme (N+1,) et h = 1/N.
-    Comme aux workshops 8 et 11 : N+1 points, extrémités comprises (les parois).
+    N+1 points, extrémités comprises (les parois).
     """
     h = 1.0 / n_cells
     x = np.linspace(0.0, 1.0, n_cells + 1)    # x_i = i h, i = 0..N
@@ -45,15 +43,13 @@ def make_grid(n_cells):
 
 
 def lid_velocity(t):
-    """Vitesse du couvercle U_t(t) = 1 - exp(-t) (énoncé, éq. 2, avec τ_lid = L/U = 1)."""
+    """Vitesse du couvercle U_t(t) = 1 - exp(-t)."""
     return 1.0 - np.exp(-t)
 
 
 def apply_velocity_bc(u, v, u_lid):
     """Impose (en place) les vitesses de paroi (M1 et M2).
-
     Parois fixes : u = v = 0. Couvercle (j = N) : u = U_t sur les nœuds intérieurs i = 1..N-1,
-    v = 0. Les deux coins du couvercle gardent u = 0 (choix du PLAN, §2 « Nœud de coin »).
     """
     u[0, :] = 0.0
     u[-1, :] = 0.0
@@ -71,7 +67,7 @@ def apply_velocity_bc(u, v, u_lid):
 
 @njit(cache=True)
 def laplacian(f, h):
-    """Laplacien centré d'ordre 2, 5 points (cours §2.3 et §4.2.1).
+    """Laplacien centré d'ordre 2, 5 points.
 
         lap(f)[i,j] = (f[i+1,j] + f[i-1,j] + f[i,j+1] + f[i,j-1] - 4 f[i,j]) / h²
 
@@ -98,15 +94,15 @@ def _advection_kernel(a, b, f, h, upwind):
             if upwind:
                 # décentré amont : on regarde d'où vient le fluide (signe de la vitesse)
                 if a[i, j] > 0.0:
-                    dfdx = (f[i, j] - f[i - 1, j]) / h          # différence arrière (éq. 2.6)
+                    dfdx = (f[i, j] - f[i - 1, j]) / h          # différence arrière
                 else:
-                    dfdx = (f[i + 1, j] - f[i, j]) / h          # différence avant (éq. 2.4)
+                    dfdx = (f[i + 1, j] - f[i, j]) / h          # différence avant
                 if b[i, j] > 0.0:
                     dfdy = (f[i, j] - f[i, j - 1]) / h
                 else:
                     dfdy = (f[i, j + 1] - f[i, j]) / h
             else:
-                # centré d'ordre 2 (éq. 2.9)
+                # centré d'ordre 2
                 dfdx = (f[i + 1, j] - f[i - 1, j]) / (2.0 * h)
                 dfdy = (f[i, j + 1] - f[i, j - 1]) / (2.0 * h)
             out[i - 1, j - 1] = a[i, j] * dfdx + b[i, j] * dfdy
@@ -120,13 +116,13 @@ def advection(a, b, f, h, scheme):
               scheme = "centered" ou "upwind".
     Sortie : forme (N-1, N-1).
 
-    - "centered" : différence centrée d'ordre 2 (cours §2.2, éq. 2.9)
+    - "centered" : différence centrée d'ordre 2
           ∂f/∂x ≈ (f[i+1,j] - f[i-1,j]) / 2h
-    - "upwind"   : décentré amont d'ordre 1 (cours §2.2, éq. 2.4/2.6 ; §5.6.2)
+    - "upwind"   : décentré amont d'ordre 1
           ∂f/∂x ≈ (f[i,j] - f[i-1,j]) / h  si a > 0   (on regarde d'où vient le fluide)
           ∂f/∂x ≈ (f[i+1,j] - f[i,j]) / h  si a < 0
       même chose en y avec le signe de b.
-    C'est LE choix « sage / malheureux » de l'énoncé (équation modifiée, cours §5.4.2).
+    C'est LE choix « sage / malheureux » de l'énoncé.
     """
     if scheme not in ("centered", "upwind"):
         raise ValueError(f"schéma d'advection inconnu : {scheme!r} (attendu 'centered' ou 'upwind')")
@@ -134,14 +130,13 @@ def advection(a, b, f, h, scheme):
 
 
 # ---------------------------------------------------------------------------------------------
-# Poisson Δφ = rhs par gradient conjugué sans matrice (cours §4.7.3, workshop 11.3)
+# Poisson Δφ = rhs par gradient conjugué sans matrice
 # ---------------------------------------------------------------------------------------------
 # Trois conditions aux limites (codes entiers pour les noyaux Numba) :
 #   DIRICHLET     φ = 0 aux parois (ψ, M2) ; inconnues = nœuds intérieurs.
-#   NEUMANN       ∂φ/∂n = 0 d'ordre 1, φ_0 = φ_1 (ancienne pression de M1, gardée pour la comparaison
-#                 du notebook A §1.c) ; inconnues = nœuds intérieurs.
-#   NEUMANN_GHOST ∂φ/∂n = 0 d'ordre 2 par nœuds fantômes, miroir pair φ_{-1} = φ_1 (pression de M1,
-#                 docs/adr/0002 option 2) ; inconnues = TOUS les nœuds, parois comprises.
+#   NEUMANN       ∂φ/∂n = 0 d'ordre 1, φ_0 = φ_1 ; inconnues = nœuds intérieurs.
+#   NEUMANN_GHOST ∂φ/∂n = 0 d'ordre 2 par nœuds fantômes, miroir pair φ_{-1} = φ_1 ;
+#                 inconnues = TOUS les nœuds, parois comprises.
 DIRICHLET, NEUMANN, NEUMANN_GHOST = 0, 1, 2
 BC_CODES = {"dirichlet": DIRICHLET, "neumann": NEUMANN, "neumann_ghost": NEUMANN_GHOST}
 
@@ -171,9 +166,8 @@ def _fill_boundary_kernel(phi, mode):
 def fill_boundary(phi, bc):
     """Remplit (en place) les nœuds de bord de phi selon la condition aux limites.
 
-    - "dirichlet" (ψ) : φ = 0 sur les parois (cours §4.2.2.1).
-    - "neumann"       : ∂φ/∂n = 0 par la formule décentrée d'ordre 1 (cours §4.2.2.2, éq. 4.27-4.28,
-                        avec g = 0) : φ_0 = φ_1, « bord = voisin intérieur ». Ordre 1 : docs/adr/0002.
+    - "dirichlet" (ψ) : φ = 0 sur les parois.
+    - "neumann"       : ∂φ/∂n = 0 par la formule décentrée d'ordre 1 : φ_0 = φ_1.
     - "neumann_ghost" : rien à remplir, les nœuds de paroi sont des inconnues du système.
     """
     if bc not in BC_CODES:
@@ -184,7 +178,7 @@ def fill_boundary(phi, bc):
 
 @njit(cache=True)
 def _trapezoid_weight(k, n):
-    """Poids des trapèzes en 1D : ½ aux deux extrémités (parois), 1 ailleurs (workshop 8.2)."""
+    """Poids des trapèzes en 1D : ½ aux deux extrémités (parois), 1 ailleurs."""
     return 0.5 if (k == 0 or k == n) else 1.0
 
 
@@ -193,11 +187,11 @@ def _apply_matrix(d, h, mode, out):
     """Produit A·d sans stocker A (tableaux (N+1, N+1) ; out n'est écrit que sur les nœuds actifs).
 
     - DIRICHLET, NEUMANN : A = -Δ_h aux nœuds intérieurs, après avoir rempli le bord de d.
-      Pourquoi -Δ : c'est -A qui est symétrique définie positive (cours §4.7.3, note 2), et le gradient
+      Pourquoi -Δ : c'est -A qui est symétrique définie positive, et le gradient
       conjugué exige une matrice SDP. En NEUMANN, la règle « bord = voisin » garde A symétrique
       (coefficient diagonal 3 le long d'une paroi, 2 dans un coin), mais A·constante = 0.
     - NEUMANN_GHOST : à TOUS les nœuds, laplacien 5 points avec fantômes miroirs φ_{-1} = φ_1,
-      φ_{N+1} = φ_{N-1} (dérivée normale centrée d'ordre 2 nulle, cours §2.2 éq. 2.9). Ligne de paroi
+      φ_{N+1} = φ_{N-1} (dérivée normale centrée d'ordre 2 nulle). Ligne de paroi
       (gauche) : (2 φ_1 + φ_{0,j+1} + φ_{0,j-1} - 4 φ_0) / h² ; le facteur 2 casse la symétrie. On la rétablit
       en multipliant chaque ligne par le poids des trapèzes w_i w_j (½ sur une paroi, ¼ dans un coin) :
       A = -W Δ_h est symétrique (ex. : coefficient paroi→intérieur ½·2 = 1 = coefficient intérieur→paroi).
@@ -228,7 +222,7 @@ def _remove_mean(phi, mode):
 
     NEUMANN : moyenne simple sur les nœuds intérieurs (les inconnues).
     NEUMANN_GHOST : moyenne pondérée par les poids des trapèzes sur tous les nœuds, c'est-à-dire
-                    ∫∫ φ dS = 0 (workshop 8.2).
+                    ∫∫ φ dS = 0.
     """
     n = phi.shape[0] - 1
     lo, hi = (0, n + 1) if mode == NEUMANN_GHOST else (1, n)
@@ -247,7 +241,7 @@ def _remove_mean(phi, mode):
 
 @njit(cache=True)
 def _conjugate_gradient(b, phi, h, mode, tol, max_iter):
-    """Noyau compilé du gradient conjugué (cours §4.7.3), sur A φ = b (A : cf. _apply_matrix).
+    """Noyau compilé du gradient conjugué, sur A φ = b.
 
     Entrées : b de forme (N+1, N+1), nul hors des nœuds actifs (compatibilité déjà assurée en Neumann) ;
               phi de forme (N+1, N+1), estimation initiale, MODIFIÉE en place (elle devient la solution).
@@ -258,7 +252,7 @@ def _conjugate_gradient(b, phi, h, mode, tol, max_iter):
     lo, hi = (0, n + 1) if mode == NEUMANN_GHOST else (1, n)
     neumann = mode != DIRICHLET
     if neumann:
-        _remove_mean(phi, mode)                    # même normalisation que la solution cherchée
+        _remove_mean(phi, mode)
 
     # Résidu initial r0 = b - A φ0 et direction d0 = r0
     r = np.zeros_like(phi)
@@ -310,29 +304,29 @@ def _conjugate_gradient(b, phi, h, mode, tol, max_iter):
 
 
 def solve_poisson(rhs, h, bc, phi0=None, tol=1e-10, max_iter=None):
-    """Résout Δφ = rhs par gradient conjugué sans matrice (cours §4.7.3, workshop 11.3).
+    """Résout Δφ = rhs par gradient conjugué sans matrice.
 
     Entrées :
         rhs  : second membre ; forme (N-1, N-1) (nœuds intérieurs) pour "dirichlet" et "neumann",
                forme (N+1, N+1) (tous les nœuds, parois comprises) pour "neumann_ghost" ;
         h    : pas d'espace ;
         bc   : "dirichlet" (φ = 0 aux parois, pour ψ), "neumann" (∂φ/∂n = 0 d'ordre 1) ou
-               "neumann_ghost" (∂φ/∂n = 0 d'ordre 2 par nœuds fantômes, pour p ; docs/adr/0002) ;
+               "neumann_ghost" (∂φ/∂n = 0 d'ordre 2 par nœuds fantômes, pour p) ;
         phi0 : estimation initiale de forme (N+1, N+1), typiquement la solution du pas de temps
                précédent (départ « à chaud ») ; None ⇒ départ de zéro ; phi0 n'est pas modifié ;
-        tol  : arrêt quand ||r|| ≤ tol·||b|| (résidu relatif, cours §4.3.2, cf. docs/adr/0003) ;
+        tol  : arrêt quand ||r|| ≤ tol·||b|| ;
         max_iter : garde-fou ; None ⇒ 10 × (nombre d'inconnues).
     Sorties : phi de forme (N+1, N+1) et le nombre d'itérations.
 
     On résout le système équivalent A φ = b, avec A = -Δ_h et b = -rhs (Dirichlet, Neumann), ou
     A = -W Δ_h et b = -W rhs (fantômes, W = poids des trapèzes), A symétrique (cf. _apply_matrix).
-    Algorithme du cours §4.7.3 (sans préconditionnement), noté ici avec r (résidu) et d (direction) :
+    Algorithme (sans préconditionnement), noté ici avec r (résidu) et d (direction) :
         r0 = b - A x0, d0 = r0
         α  = (r·r)/(d·A d) ; x += α d ; r_new = r - α A d
         β  = (r_new·r_new)/(r·r) ; d = r_new + β d
-    En pratique O(N) itérations pour le laplacien (complexité O(n^{3/2}), cours §4.8, Tab. 4.1).
+    En pratique O(N) itérations pour le laplacien (complexité O(n^{3/2})).
 
-    Spécificités Neumann (slides du prof : existence et unicité) :
+    Spécificités Neumann :
         - existence : A symétrique et A·1 = 0 ⇒ b doit être orthogonal aux constantes. En "neumann",
           on retire la moyenne de rhs ; en "neumann_ghost", sa moyenne PONDÉRÉE par les trapèzes, soit
           ∫∫ rhs dS = 0, la condition de compatibilité du problème continu (∫ Δφ = ∮ ∂φ/∂n = 0) ;
@@ -358,7 +352,7 @@ def solve_poisson(rhs, h, bc, phi0=None, tol=1e-10, max_iter=None):
     b = np.zeros((n_nodes, n_nodes))
     if mode == NEUMANN_GHOST:
         w1d = np.ones(n_nodes)
-        w1d[0] = w1d[-1] = 0.5                        # poids des trapèzes (workshop 8.2)
+        w1d[0] = w1d[-1] = 0.5                        # poids des trapèzes
         weights = np.outer(w1d, w1d)
         rhs = rhs - np.sum(weights * rhs) / np.sum(weights)   # ∫∫ rhs dS = 0 (compatibilité)
         b[:, :] = -weights * rhs
@@ -375,20 +369,17 @@ def solve_poisson(rhs, h, bc, phi0=None, tol=1e-10, max_iter=None):
 
 
 # ---------------------------------------------------------------------------------------------
-# Pas de temps (cours §5.3)
+# Pas de temps
 # ---------------------------------------------------------------------------------------------
 
 def time_step(h, nu, scheme, safety=0.8):
     """Pas de temps d'Euler explicite donné par les limites de stabilité du cours, marge 0.8.
 
-    - Diffusion, Euler + centré 2D : Fo = ν Δt / h² ≤ 1/4            (cours §5.3.3, éq. 5.127)
+    - Diffusion, Euler + centré 2D : Fo = ν Δt / h² ≤ 1/4
     - Advection upwind 2D          : C_x + C_y ≤ 1, avec |u|, |v| ≤ U = 1, donc Δt ≤ h/2
-                                                                    (cours §5.3.3, éq. 5.131)
     - Advection centrée + Euler    : instable seule ; stable grâce à la diffusion si C² ≤ 2 Fo ≤ 1
-                                     (cours §5.3.1.4, advection-diffusion). Avec C = U Δt / h et
-                                     Fo = ν Δt / h², cela donne Δt ≤ 2ν / U² = 2ν.
+                                     Avec C = U Δt / h et Fo = ν Δt / h², cela donne Δt ≤ 2ν / U² = 2ν.
     Remarque : la limite C² ≤ 2 Fo est établie en 1D dans le cours ; on l'applique telle quelle.
-    Laquelle des limites est active selon N et Re : docs/adr/0003-pas-de-temps-et-arrets.md.
     """
     dt = safety * min(h**2 / (4.0 * nu), h / 2.0)
     if scheme == "centered":
@@ -410,11 +401,11 @@ def steady_residual(new_fields, old_fields, dt):
     - M2 fait évoluer ω : R = (ω^{n+1} - ω^n)/Δt (ψ, u, v en sont déduits par un Poisson à chaque pas).
     Pourquoi c'est un résidu : avec Euler explicite, (f^{n+1} - f^n)/Δt vaut exactement le membre de droite
     discret évalué sur le champ courant, c'est-à-dire de combien ce champ viole les équations STATIONNAIRES
-    discrètes. R → 0 au stationnaire (même idée que le résidu r = b - A x des méthodes itératives, cours
-    §4.3.2, et que la question b du Projet 1). Contrairement à max|f^{n+1} - f^n|, R ne dépend pas de Δt.
+    discrètes. R → 0 au stationnaire (même idée que le résidu r = b - A x des méthodes itératives, 
+    et que la question b du Projet 1). Contrairement à max|f^{n+1} - f^n|, R ne dépend pas de Δt.
     Pourquoi ω et pas u, v pour M2 : quand le gradient conjugué, parti du ψ précédent, est déjà sous sa
     tolérance, il fait 0 itération ; ψ, u, v ne bougent pas alors que ω a évolué, et un résidu sur u, v
-    vaudrait 0 à tort (docs/adr/0003 §2, « Résidu de M2 sur ω »).
+    vaudrait 0 à tort.
     Norme L2 comme au Projet 1, sur les nœuds intérieurs (on exclut les parois, imposées).
     """
     total = 0.0
@@ -425,7 +416,7 @@ def steady_residual(new_fields, old_fields, dt):
 
 
 # ---------------------------------------------------------------------------------------------
-# Boucle en temps commune à M1 et M2 (Euler explicite, cours §3.1)
+# Boucle en temps commune à M1 et M2 (Euler explicite)
 # ---------------------------------------------------------------------------------------------
 
 def march_to_steady(step, state, h, dt, nu, residual_tol, t_ref, t_max, label, residual_fields,
@@ -437,7 +428,7 @@ def march_to_steady(step, state, h, dt, nu, residual_tol, t_ref, t_max, label, r
                 d'un pas Δt ; l'état est un dictionnaire contenant au moins "u" et "v" (N+1, N+1) ;
         state : état initial (fluide au repos) ; h, Δt, ν ;
         residual_tol, t_ref : critère d'arrêt ||R|| < ε ||R(t_ref)|| sur le résidu stationnaire
-                (steady_residual ; docs/adr/0003 §2), surveillé à partir de t_ref ;
+                (steady_residual), surveillé à partir de t_ref ;
                 residual_tol = 0 : jamais d'arrêt par le critère, calcul jusqu'à t_max (Partie C, régime périodique) ;
         residual_fields : clés de l'état sur lesquelles mesurer R, ("u", "v") pour M1, ("omega",) pour M2 ;
         t_max : garde-fou ; si atteint, converged = False ; label : nom pour les messages d'erreur.
@@ -476,7 +467,7 @@ def march_to_steady(step, state, h, dt, nu, residual_tol, t_ref, t_max, label, r
         new_state, n_iter = step(state, t)
         t += dt
         n_steps += 1
-        # Résidu stationnaire ||R|| = ||(f^{n+1} - f^n)/Δt|| (cours §4.3.2, Projet 1 question b)
+        # Résidu stationnaire ||R|| = ||(f^{n+1} - f^n)/Δt||
         residual = steady_residual([new_state[k] for k in residual_fields],
                                    [state[k] for k in residual_fields], dt)
         state = new_state
@@ -546,10 +537,10 @@ def kinetic_energy(u, v, h):
 def lid_power(u, h, nu, u_lid):
     """P = ∫₀¹ ν ∂u/∂y|_{y=1} U_t dx (puissance injectée par le couvercle, énoncé).
 
-    - ∂u/∂y au couvercle : formule décentrée amont d'ordre 2 (workshop 11.2, éq. 11.10 ;
-      cours §2.2, fin : « forward or backward formula with a larger stencil »)
+    - ∂u/∂y au couvercle : formule décentrée amont d'ordre 2, 
+    fin : « forward or backward formula with a larger stencil »)
           dudy[i] = (3 u[i,N] - 4 u[i,N-1] + u[i,N-2]) / 2h
-    - intégrale en x par les trapèzes (workshop 8.2), poids ½ aux deux coins.
+    - intégrale en x par les trapèzes, poids ½ aux deux coins.
     Aux coins, u = 0 (nœud des parois fixes) : dudy y vaut 0, ils ne contribuent pas.
     Entrées : u de forme (N+1, N+1), h, ν, U_t. Sortie : un réel.
     """
