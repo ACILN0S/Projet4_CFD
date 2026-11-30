@@ -518,8 +518,64 @@ notes(s, "M1 et M2 partagent la même grille et les mêmes briques, toutes tiré
          "depuis t = 30. Comme tout est commun, les écarts entre M1 et M2 viennent de la méthode elle-même.")
 
 # =============================================================================================
-# 3. M1 projection (fond : presentation_probleme_methodes, diapositive 7)
+# 3. M1 et M2 côte à côte : version courte pour l'exposé (le détail de chaque méthode est en annexe)
+s = content_slide("M1 et M2 · Deux façons de traiter la pression")
+
+
+def method_col(x, w, lab, colr, head, sub_, rows):
+    """Colonne d'une méthode : pastille + titre, puis une ligne par étape (pastille, nom, équation centrée)."""
+    hd = [badge(s, x, 1.3, 0.55, lab, fill=colr, size=14),
+          text(s, x + 0.7, 1.25, w - 0.7, 0.4, [[(head, {"bold": True, "color": BORD, "size": 17})]]),
+          text(s, x + 0.7, 1.62, w - 0.7, 0.35, sub_, size=13, color=GREY)]
+    rws = []
+    for k, (lb, tex, sz, col) in enumerate(rows):
+        y, rh = 2.2 + k * 0.85, 0.85
+        r_ = _rule(s.shapes, x, y, x + w, HAIR, 1)
+        bd = badge(s, x + 0.05, y + rh / 2 - 0.2, 0.4, str(k + 1), fill=colr, size=12)
+        lt = text(s, x + 0.6, y + 0.05, 1.45, rh - 0.1, lb, size=14, color=BORD, bold=True, anchor="m")
+        e_ = eq(s, tex, x + 2.05, y, size=sz, color=col)
+        e_.top = Inches(y + rh / 2) - e_.height // 2
+        rws.append((r_, bd, lt, e_))
+    return hd, rws
+
+
+m1_hd, m1_rows = method_col(0.45, 5.95, "M1", M1C, "Projection : prédire, puis corriger",
+                            "calcule p pour rendre u à divergence nulle", [
+    ("Prédiction", r"u^* = u^n + \Delta t\; F(u^n)", 17, BORD),
+    ("Poisson", r"\Delta p = \frac{\nabla \cdot u^*}{\Delta t}", 16, BORD),
+    ("Correction", r"u^{n+1} = u^* - \Delta t\, \nabla p", 17, BORD),
+    ("Paroi", r"\frac{\partial p}{\partial n} = 0 \quad \Rightarrow \quad p_{-1} = p_{1}", 15, BORD)])
+m2_hd, m2_rows = method_col(6.85, 5.95, "M2", M2C, "ψ–ω : faire disparaître la pression",
+                            "rotationnel de Navier–Stokes : transport de ω", [
+    ("Transport", r"\omega^{n+1} = \omega^n + \Delta t\, [ -u \cdot \nabla \omega^n + \nu\, \Delta \omega^n ]", 13, BORD),
+    ("Poisson", r"\Delta \psi = -\omega^{n+1}, \quad \psi = 0 \ \ \mathrm{aux\ parois}", 15, BORD),
+    ("Vitesses", r"u = \frac{\partial \psi}{\partial y}, \quad v = -\frac{\partial \psi}{\partial x}", 15, BORD),
+    ("Paroi (Thom)", r"\omega_N = -\frac{2\, \psi_{N-1}}{h^2} - \frac{2\, U_t}{h}", 15, RED)])
+why1 = box(s, 0.45, 5.75, 5.95, 0.7, fill=BORD, anchor="m",
+           paras=[[("Pourquoi M1 : ", {"bold": True}), ("générale (3D) ; délicate aux parois pour p", {})]],
+           size=14, color=WHITE)
+why2 = box(s, 6.85, 5.75, 5.95, 0.7, fill=BORD, anchor="m",
+           paras=[[("Pourquoi M2 : ", {"bold": True}), ("∇·u = 0 exact, sans pression ; limitée au 2D", {})]],
+           size=14, color=WHITE)
+anim.apply(s, [
+    {"trigger": "auto", "items": [(x.shape_id, "fade", 0, 400) for x in m1_hd] +
+        [(x, "rise", 300 + 200 * k + 60 * j, 450) for k, rw in enumerate(m1_rows) for j, x in enumerate(ids(*rw))]},
+    {"trigger": "click", "items": [(x.shape_id, "fade", 0, 400) for x in m2_hd] +
+        [(x, "rise", 300 + 200 * k + 60 * j, 450) for k, rw in enumerate(m2_rows) for j, x in enumerate(ids(*rw))]},
+    {"trigger": "click", "items": [(why1.shape_id, "fade", 0, 500), (why2.shape_id, "fade", 200, 500)]},
+])
+notes(s, "Deux méthodes du cours, qui diffèrent par le traitement de la pression. M1, projection (§7.3.2, workshop 15) : "
+         "on avance la vitesse sans la pression, puis on résout un Poisson pour p qui rend la vitesse corrigée à "
+         "divergence nulle ; à la paroi, ∂p/∂n = 0 écrit à l'ordre 2 par des nœuds fantômes miroirs. M2, fonction de "
+         "courant–vorticité (§7.3.4) : en prenant le rotationnel de Navier–Stokes, la pression disparaît ; on transporte "
+         "ω, on résout Δψ = −ω, et u, v dérivent de ψ, donc ∇·u = 0 par construction. On ne connaît pas ω à la paroi : "
+         "on le reconstruit par un Taylor de ψ, la formule de Thom, d'ordre 1 localement ; c'est elle qui fera décrocher "
+         "M2 à haut Re. Deux constructions très différentes : une validation croisée solide. Détails en annexe.")
+
+# =============================================================================================
+# 3 bis. M1 projection en détail (annexe)
 s = content_slide("M1 · Projection : prédire, puis corriger")
+RESERVE.append(s)
 m1_steps = [("1", "Prédiction", r"u^* = u^n + \Delta t\; F(u^n)", 20,
              "F(u) = −(u·∇)u + νΔu : sans la pression"),
             ("2", "Poisson pour p", r"\Delta p = \frac{\nabla \cdot u^*}{\Delta t}", 20, "impose ∇·uⁿ⁺¹ = 0"),
@@ -568,6 +624,7 @@ notes(s, "Projection (§7.3.2, workshop 15). On avance d'abord la vitesse sans l
 # =============================================================================================
 # 4. M2 ψ–ω et formule de Thom (fond : presentation_probleme_methodes, diapositives 8 et 9)
 s = content_slide("M2 · ψ–ω : faire disparaître la pression")
+RESERVE.append(s)
 chg = card_eq(s, 0.45, 1.3, 6.15, "Changement d'inconnues",
               [("e", r"u = \frac{\partial \psi}{\partial y}, \quad v = -\frac{\partial \psi}{\partial x}"
                      r" \quad \Rightarrow \quad \nabla \cdot u = 0", 17),
@@ -860,8 +917,44 @@ notes(s, "Pour justifier la grille sans dépendre de Ghia, on mesure l'écart en
          "de Δt, qui change avec N (CFL puis Fourier). M2, sans projection, n'en dépend pas. N = 128 suffit.")
 
 # =============================================================================================
-# 9. P et coins
+# 9. K et P à Re = 100 : convergence en temps (palier) et en maillage (K oui, P non)
+s = content_slide("A · K et P : le calcul converge vers un état stationnaire")
+kp_pics, xs = [], 0.45
+for k in (2, 3):                                     # panneaux K(t) et P(t) de A_flow_K_P
+    im = Image.open(IMG / f"flowA_{k}.png")
+    kp_pics.append(pic(s, IMG / f"flowA_{k}.png", xs, 1.25, h=3.25))
+    xs += 3.25 * im.width / im.height + 0.15
+vlbl = text(s, 8.0, 1.25, 4.8, 0.35, "Valeurs stationnaires, N = 128", size=14, color=GREY)
+v1 = card(s, 8.0, 1.65, 4.8, 0.95, "K = 0,0349    P = 0,212", [], badge_label="M1", badge_fill=M1C, head_size=18)
+v2 = card(s, 8.0, 2.75, 4.8, 0.95, "K = 0,0344    P = 0,198", [], badge_label="M2", badge_fill=M2C, head_size=18)
+vgap = panel(s, 8.0, 3.85, 4.8, 0.6, paras=["écart M1 − M2 : 1,5 % sur K, 7 % sur P"], size=14)
+kp_cds = [card(s, 0.45 + i * 4.18, 4.75, 3.98, 1.65, h_, b_, badge_label=bl, badge_fill=bf)
+          for i, (h_, b_, bl, bf) in enumerate([
+              ("Stationnaire vers t ≈ 8", "K et P suivent la rampe du couvercle puis atteignent un palier", "1", BORD),
+              ("K converge en maillage", "écart M1 − M2 : 8 % à N = 32, 1,5 % à N = 128", "2", LILAC),
+              ("P dépend du maillage", [[("coins du couvercle : P croît en ln N ⇒ ", {}),
+                                         ("on ne compare M1 et M2 qu'à N fixé", {"bold": True, "color": BORD}),
+                                         (" (annexe)", {"color": GREY})]], "3", TEAL)])]
+anim.apply(s, [
+    {"trigger": "auto", "items": [(kp_pics[0].shape_id, "wipe_l", 0, 1200, {"bld": "pic"}),
+                                  (kp_pics[1].shape_id, "wipe_l", 400, 1200, {"bld": "pic"})]},
+    {"trigger": "click", "items": [(vlbl.shape_id, "fade", 0, 400)] +
+        [(x, "rise", 200 + 250 * i + 60 * j, 450) for i, cd_ in enumerate((v1, v2)) for j, x in enumerate(ids(*cd_))] +
+        [(vgap.shape_id, "fade", 800, 400)]},
+    {"trigger": "click", "items": [(x, "rise", 250 * i + 60 * j, 500) for i, cd_ in enumerate(kp_cds)
+                                   for j, x in enumerate(ids(*cd_))]},
+])
+notes(s, "Avant de comparer les méthodes, on vérifie que le calcul converge. En temps : K et P suivent la rampe du "
+         "couvercle 1 − e^(−t) puis atteignent un palier vers t ≈ 8, simple amortissement visqueux à Re = 100 ; on "
+         "arrête quand le résidu stationnaire est divisé par 1000. En maillage : K converge, l'écart M1 − M2 passe de "
+         "8 % à N = 32 à 1,5 % à N = 128. P, lui, ne converge pas : aux coins du couvercle la vitesse saute de 1 à 0, ce "
+         "qui fait croître P comme ln N (détail en annexe). On ne compare donc les P de M1 et M2 qu'à maillage fixé, "
+         "N = 128 : 0,212 et 0,198.")
+
+# =============================================================================================
+# 9 bis. P et coins (annexe)
 s = content_slide("A · Problème : P ne converge pas en maillage")
+RESERVE.append(s)
 csch = pic(s, IMG / "corner_schema.png", 0.4, 1.25, h=4.0)
 plot = pic(s, IMG / "PlnN_0.png", 6.6, 1.3, h=3.9)
 ban = [panel(s, 0.45, 5.3, 12.4, 1.2)]
@@ -1088,7 +1181,8 @@ notes(s, "La seule différence de fond est au couvercle : M1 impose u = U, M2 re
 # =============================================================================================
 # 16. Fausse solution
 s = content_slide("B · Cas extrême : une fausse solution stationnaire (M2, N = 64)")
-cd = CategoryChartData()
+RESERVE.append(s)
+cd =CategoryChartData()
 cd.categories = ["1000", "2500", "3200", "5000"]
 cd.add_series("M2, N = 128", (0.1155, 0.1121, 0.1097, 0.1026))
 cd.add_series("M2, N = 64", (0.1052, 0.0879, 0.0306, 0.0212))
@@ -1174,101 +1268,109 @@ notes(s, "Le couvercle entraîne le fluide à travers une couche limite d'épais
 
 # =============================================================================================
 # =============================================================================================
-# 20. Choix et coût
-s = content_slide("C · Reynolds maximal atteint : 10 000, et pourquoi on s'arrête là")
-stats = [("10 000", [[("au-dessus de tous les Re", {}), sub("c")], "publiés (7400 à 8050)"]),
-         ("1,9·10⁶", "pas pour t = 300\n(Δt ≤ 2ν, indépendant de N)"),
-         ("11", "calculs, ≈ 95 h au total\nun cœur par cas"),
-         ("38 h", "pour M2, N = 256,\njusqu'à t = 300 seulement")]
-st_shapes = []
-for i, (num, lab) in enumerate(stats):
-    x = 0.5 + i * 3.1
-    a_ = text(s, x, 1.3, 2.9, 0.95, [[(num, {"size": 44, "bold": True, "color": RED})]], align="c", anchor="b")
-    b_ = text(s, x, 2.3, 2.9, 0.8, lab if isinstance(lab, list) else lab.split("\n"), size=15, color=DARK,
-              align="c", spacing=0)
-    st_shapes.append((a_, b_))
-roles = [("Calcul principal", "M1 et M2, N = 128", BORD), ("Erreur en temps", "M2 avec Δt/2", LILAC),
-         ("Contre-exemple", "advection upwind", TEAL), ("Maillage", "N = 256, t ≤ 300", M2C),
-         ("Temps long", "N = 128, t ≤ 1000 et 2000", RED)]
-role_lbl = text(s, 0.5, 3.35, 12, 0.35, "Les 11 calculs, par rôle (départ du repos, Euler explicite, Δt = 0,8 × limite)",
-                size=14, color=GREY, bold=True)
-role_sh = []
-for i, (h_, b_, col) in enumerate(roles):
-    role_sh.append(box(s, 0.5 + i * 2.48, 3.75, 2.3, 1.0, fill=WHITE, line=col, lw=2,
-                       paras=[[(h_, {"bold": True, "size": 15, "color": col})], [(b_, {"size": 13, "color": DARK})]]))
-why = box(s, 0.5, 5.05, 12.3, 1.35, fill=TINT, align="l", anchor="m", margin=0.3,
-          paras=[[("Coût : ", {"bold": True, "color": BORD}),
-                  ("couche limite δ ~ Re", {}), sup("−1/2"), (" ⇒ N ∝ √Re et Δt ∝ 1/Re : coût ≳ Re", {}), sup("2"),
-                  (" (Re = 20 000 : × 4)", {})],
-                 [("Précision : ", {"bold": True, "color": BORD}),
-                  ("δ ≈ 1,3 maille à N = 128 ; à N = 256, le régime final demanderait déjà 4 à 8 jours par cas", {})],
-                 [("Références à Re = 10 000 : ", {"bold": True, "color": BORD}),
-                  ("Ghia (257²) et Erturk (601²), toutes deux stationnaires", {})]],
-          size=15)
-anim.apply(s, [
-    {"trigger": "auto", "items": [(x, k, 250 * i + 150 * j, 500) for i, pr in enumerate(st_shapes)
-                                  for j, (x, k) in enumerate(zip(ids(*pr), ("zoom", "fade")))]},
-    {"trigger": "click", "items": [(role_lbl.shape_id, "fade", 0, 400)] +
-        [(x.shape_id, "rise", 150 + 150 * i, 450) for i, x in enumerate(role_sh)]},
-    {"trigger": "click", "items": [(why.shape_id, "rise", 0, 600)]},
-])
-notes(s, "Re = 10 000 : au-dessus de toutes les valeurs publiées de Re_c (7400 à 8050), et des profils de référence "
-         "existent chez Ghia (257²) et Erturk (601²). Avec l'advection centrée, Δt ≤ 2ν ne dépend pas de N : 1,9 million "
-         "de pas pour t = 300, à N = 128 comme à 256. 11 calculs, environ 95 h sur un cœur chacun, jusqu'à 4 en parallèle ; "
-         "38 h pour M2 à N = 256. Plus haut : la couche limite fait Re^-1/2 = 0,01, soit 1,3 maille à N = 128 ; il faut "
-         "N ∝ √Re et Δt ∝ 1/Re, donc un coût au moins en Re² : Re = 20 000 coûterait 4 fois plus. Les cas longs repartent "
-         "du repos et redonnent exactement les cas courts : calculs reproductibles.")
-
-# =============================================================================================
-# 21. Sensibilité : Δt et upwind
-s = content_slide("C · Sensibilité : Δt n'y est pour rien, l'upwind tue l'instabilité")
-dt_card = card(s, 0.45, 1.3, 5.7, 2.75, "Δt → Δt/2 (M2, N = 128)",
-               [[("0,04 %", {"size": 40, "bold": True, "color": RED}), ("  d'écart sur la période", {"size": 15})],
-                "4,974 → 4,972 ; même amortissement σ, K à 0,1 %, mêmes profils et mêmes zigzags"],
-               badge_label="Δt", badge_fill=LILAC)
-dt_why = card(s, 0.45, 4.25, 5.7, 2.15, "⇒ les écarts sont spatiaux",
-              ["Test fait sur M2 : l'état de M1 dépend de Δt (Partie A), les deux erreurs seraient mêlées"], badge_label="✓", badge_fill=TEAL, size=14)
+# 27. Littérature
+s = content_slide("C · Comparaison à Ghia et Erturk (Re = 10 000)")
+pf = pic(s, FIGS / "C_profiles_ghia_erturk.png", 0.35, 1.25, w=8.0)
+pfc = text(s, 0.35, 4.42, 8.0, 0.35, "Profils u(0,5 ; y) et v(x ; 0,5) moyennés sur les 20 derniers temps · "
+           "○ Ghia (257²) · △ Erturk (601²)", size=11, color=GREY)
 cd = CategoryChartData()
-cd.categories = ["Re physique", "Re critique (littérature)", "Re effectif upwind"]
-cd.add_series("Re", (10000, 8000, 409))
-gf = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(6.55), Inches(1.3), Inches(6.25), Inches(3.2), cd)
+cd.categories = ["M1, 128", "M1, 256", "M2, 128", "M2, 256"]
+cd.add_series("écart", (0.028, 0.044, 0.134, 0.059))
+gf = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(8.6), Inches(1.3), Inches(4.2), Inches(3.4), cd)
 ch = gf.chart
-chart_style(ch, "Le Reynolds que voit le schéma upwind")
+chart_style(ch, "Écart max à Ghia sur u")
 ch.has_legend = False
 pl = ch.plots[0]
 pl.gap_width = 60
 pl.has_data_labels = True
-pl.data_labels.number_format = "# ##0"
+pl.data_labels.number_format = "0.00"
 pl.data_labels.number_format_is_linked = False
 pl.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
-pl.data_labels.font.size = Pt(14)
+pl.data_labels.font.size = Pt(13)
 pl.data_labels.font.bold = True
 pl.data_labels.font.color.rgb = rgb(BORD)
 ser = pl.series[0]
-for i, col in enumerate((LILAC, BORD, TEAL)):
+for i, col in enumerate((M1C, M1C, M2C, M2C)):
     ser.points[i].format.fill.solid()
     ser.points[i].format.fill.fore_color.rgb = rgb(col)
 quiet_axes(ch)
-ch.value_axis.maximum_scale = 12000
+ch.value_axis.minimum_scale = 0
+ch.value_axis.maximum_scale = 0.16
 ch.value_axis.visible = False
 ch.value_axis.has_major_gridlines = False
-up = [panel(s, 6.55, 4.65, 6.25, 1.8, top=BORD),
-      text(s, 6.6, 4.72, 6.1, 0.35, "Équation modifiée de l'upwind", size=14, color=GREY)]
-up.append(eq(s, r"D = \frac{U\, h}{2}\, (1 - C) \approx 23\, \nu", 6.65, 5.08, size=19))
-up.append(eq(s, r"\mathrm{Re}_{\mathrm{eff}} = \frac{1}{\nu + D} \approx 410", 9.85, 5.08, size=19, color=RED))
-up.append(text(s, 6.6, 5.95, 6.1, 0.4, "stationnaire ; profils à 0,22–0,60 des références", size=14))
+l_sh = [card(s, 0.35 + i * 4.18, 4.95, 3.98, 1.5, h_, b_, badge_label=bl, badge_fill=bf, size=13, head_size=15)
+        for i, (bl, bf, h_, b_) in enumerate([
+            ("M1", M1C, "M1 : le plus proche", "0,02 à 0,04 de Ghia et d'Erturk"),
+            ("M2", M2C, "M2, N = 128 : loin", "0,13 à 0,19 (Thom, comme en Partie B) ; ÷ 2,4 à 3,8 à N = 256"),
+            ("!", BORD, "Références stationnaires",
+             [[("au-delà de Re", {}), sub("c"), (" : solutions instables, pas une moyenne en temps", {})]])])]
 anim.apply(s, [
-    {"trigger": "auto", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*dt_card))]},
-    {"trigger": "click", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*dt_why))]},
+    {"trigger": "auto", "items": [(pf.shape_id, "wipe_l", 0, 1100, {"bld": "pic"}), (pfc.shape_id, "fade", 500, 400)]},
     {"trigger": "click", "items": [(gf.shape_id, "wipe_u", 0, 900, {"bld": "chart"})]},
-    {"trigger": "click", "items": [(x.shape_id, "fade", 120 * j, 500) for j, x in enumerate(up)]},
+] + [{"trigger": "click", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*cd_))]} for cd_ in l_sh])
+notes(s, "Profils médians moyennés sur les 20 derniers temps, comparés à Ghia (257²) et Erturk (601²). M1 est le plus "
+         "proche des références, 0,02 à 0,04, sauf v près de la paroi droite à N = 128 (0,11 à Erturk), corrigé à "
+         "N = 256 (0,03). M2 à N = 128 est loin, 0,13 à 0,19, bien qu'il soit stationnaire : son état stationnaire n'est "
+         "pas celui des références ; c'est l'erreur de Thom vue en Partie B, qui croît comme h√Re. Elle est divisée par "
+         "2,4 à 3,8 à N = 256. Upwind : 0,22 à 0,60. Attention : Ghia et Erturk calculent des solutions stationnaires ; "
+         "au-delà de Re_c, ce sont des solutions instables, que notre moyenne n'a pas à reproduire exactement. Erturk : "
+         "sur 129², calcul périodique à Re = 7500 ; sur 257², stationnaire jusqu'à 12 500 : une partie de "
+         "l'instationnarité sur grille grossière est numérique.")
+
+# =============================================================================================
+# 21. Sensibilité : Δt et upwind
+s = content_slide("C · Deux tests : le pas de temps, puis le schéma d'advection")
+dt_card = card(s, 0.45, 1.3, 5.9, 2.75, "Test 1 · Δt divisé par 2 (M2, N = 128)",
+               [[("0,04 %", {"size": 40, "bold": True, "color": RED}),
+                 ("  d'écart sur la période d'oscillation", {"size": 15})]],
+               badge_label="Δt", badge_fill=LILAC)
+dt_stats = []
+for i, (num, lab, col) in enumerate([("4,974", "période avec Δt", BORD), ("4,972", "avec Δt/2", LILAC),
+                                     ("0,1 %", "écart sur K", RED)]):
+    x = 0.45 + i * 1.98
+    dt_stats.append(text(s, x, 3.3, 1.95, 0.6, [[(num, {"size": 28, "bold": True, "color": col})]], align="c",
+                         anchor="b"))
+    dt_stats.append(text(s, x, 3.92, 1.95, 0.35, lab, size=13, color=DARK, align="c"))
+dt_why = box(s, 0.45, 4.3, 5.9, 2.15, fill=TINT, align="l", anchor="m", margin=0.15,
+             paras=[[("⇒ l'erreur en temps est négligeable", {"bold": True, "color": BORD})],
+                    "les écarts entre M1, M2 et les grilles viennent de la discrétisation en espace",
+                    [("test fait sur M2 seulement : l'état de M1 dépend aussi de Δt (Partie A)",
+                      {"size": 12, "color": GREY})]],
+             size=15)
+up_card = card_eq(s, 6.85, 1.3, 5.95, "Test 2 · advection upwind au lieu du centré",
+                  [("t", "l'équation modifiée ajoute une diffusion numérique :", 13, GREY),
+                   ("e", r"D = \frac{U\, h}{2}\, (1 - C) \approx 23\, \nu", 18)],
+                  badge_label="∇", badge_fill=TEAL)
+re_stats = []
+for i, (num, lab, col) in enumerate([("10 000", "Re demandé", BORD), ("≈ 8 000", "Re critique publié", LILAC),
+                                     ("≈ 410", "Re vu par l'upwind", RED)]):
+    x = 6.85 + i * 2.0
+    re_stats.append(text(s, x, 3.3, 1.95, 0.6, [[(num, {"size": 28, "bold": True, "color": col})]], align="c",
+                         anchor="b"))
+    re_stats.append(text(s, x, 3.92, 1.95, 0.35, lab, size=13, color=DARK, align="c"))
+up_why = box(s, 6.85, 4.3, 5.95, 2.15, fill=TINT, align="l", anchor="m", margin=0.15,
+             paras=[[("⇒ l'upwind calcule un autre écoulement", {"bold": True, "color": BORD})],
+                    "stationnaire, et loin des références (0,22 à 0,60)",
+                    [("ce n'est pas une preuve que l'écoulement réel à Re = 10 000 est instationnaire",
+                      {"size": 12, "color": GREY})]],
+             size=15)
+anim.apply(s, [
+    {"trigger": "auto", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*dt_card))] +
+        [(x.shape_id, "zoom" if j % 2 == 0 else "fade", 500 + 200 * (j // 2), 450) for j, x in enumerate(dt_stats)]},
+    {"trigger": "click", "items": [(dt_why.shape_id, "rise", 0, 500)]},
+    {"trigger": "click", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*up_card))] +
+        [(x.shape_id, "zoom" if j % 2 == 0 else "fade", 500 + 200 * (j // 2), 450) for j, x in enumerate(re_stats)]},
+    {"trigger": "click", "items": [(up_why.shape_id, "rise", 0, 500)]},
 ])
-notes(s, "Pas de temps : M2 avec Δt puis Δt/2 donne la même période (4,974 contre 4,972, incertitude ± 0,007), le même "
-         "taux d'amortissement, K à 0,1 % près, les mêmes profils et les mêmes zigzags : l'erreur d'Euler est négligeable, "
-         "tout écart entre méthodes ou grilles est spatial. Upwind : l'équation modifiée donne une diffusion numérique "
+notes(s, "Deux tests de sensibilité, qui répondent à deux questions différentes. Test 1, le pas de temps : M2 avec Δt puis "
+         "Δt/2 donne la même période d'oscillation (4,974 contre 4,972, incertitude ± 0,007), K à 0,1 % près et les mêmes "
+         "profils : l'erreur d'Euler est négligeable, donc les écarts entre méthodes ou entre grilles sont des erreurs "
+         "d'espace. Le test est fait sur M2 car l'état de M1 dépend aussi de Δt (Partie A) : les deux effets seraient "
+         "mêlés. Test 2, le schéma d'advection : l'équation modifiée de l'upwind (§5.4.2) donne une diffusion numérique "
          "D = ½ U h (1 − C), avec C = 0,40 : D = 2,3e-3, 23 fois ν. Le schéma calcule en fait un écoulement à "
-         "Re_eff ≈ 410, très en dessous de Re_c : il est stationnaire, comme prévu, et ses profils sont très loin des "
-         "références. C'est le choix « malheureux ».")
+         "Re_eff ≈ 410, très en dessous de Re_c : il est stationnaire et ses profils sont très loin des références. "
+         "Attention : cela montre que l'upwind est inutilisable ici (le choix « malheureux »), pas que l'écoulement réel "
+         "est instationnaire.")
 
 # =============================================================================================
 # 22. K et P
@@ -1306,16 +1408,12 @@ r1 = card(s, 8.95, 2.85, 3.85, 1.45, "M1 : un 2ᵉ mode", "naît vers t ≈ 600,
 tt = box(s, 8.95, 4.45, 3.85, 1.35, fill=RED, anchor="m",
          paras=[[("T = 2,283", {"size": 32, "bold": True})],
                 [("amplitude constante de 1450 à 2000", {"size": 13})]], color=WHITE)
-hopf = box(s, 0.4, 5.95, 12.4, 0.5, fill=BORD, anchor="m",
-           paras=[[("Croissance puis saturation : un cycle limite, comme après une bifurcation de Hopf", {})]],
-           size=16, color=WHITE, bold=True)
 anim.apply(s, [
     {"trigger": "auto", "items": [(reg.shape_id, "wipe_l", 0, 1200, {"bld": "pic"})]},
     {"trigger": "click", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*r2))]},
     {"trigger": "click", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*r1))]},
     {"trigger": "click", "items": [(prb.shape_id, "wipe_l", 0, 1000, {"bld": "pic"}), (pcap.shape_id, "fade", 400, 400),
                                    (tt.shape_id, "zoom", 600, 500)]},
-    {"trigger": "click", "items": [(hopf.shape_id, "wipe_l", 0, 700)]},
 ])
 notes(s, "Régime mesuré sans FFT : sur des fenêtres de 50, on retire la tendance par une parabole, on garde un maximum "
          "par lobe ; période = écart moyen des maxima ; taux σ = pente du log de l'amplitude. M2 : l'oscillation de "
@@ -1375,103 +1473,69 @@ notes(s, "Vorticité moyenne : tourbillon principal à vorticité presque unifor
 # =============================================================================================
 # 26. Effet du maillage
 s = content_slide("C · Effet du maillage : M1 et M2 se rapprochent à N = 256")
-cd = CategoryChartData()
-cd.categories = ["N = 128", "N = 256"]
-cd.add_series("M1", (4.36, 4.18))
-cd.add_series("M2", (2.34, 3.63))
-gf = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(0.4), Inches(1.3), Inches(6.1), Inches(5.1), cd)
-ch = gf.chart
-chart_style(ch, [("K(t = 300) × 10", {}), sup("2")])
-ch.has_legend = True
-ch.legend.position = XL_LEGEND_POSITION.BOTTOM
-ch.legend.include_in_layout = False
-ch.legend.font.size = Pt(13)
-pl = ch.plots[0]
-pl.gap_width = 70
-pl.overlap = -10
-pl.has_data_labels = True
-pl.data_labels.number_format = "0.00"
-pl.data_labels.number_format_is_linked = False
-pl.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
-pl.data_labels.font.size = Pt(14)
-pl.data_labels.font.bold = True
-pl.data_labels.font.color.rgb = rgb(BORD)
-for sr, col in zip(pl.series, (M1C, M2C)):
-    sr.format.fill.solid()
-    sr.format.fill.fore_color.rgb = rgb(col)
-quiet_axes(ch)
-ch.value_axis.minimum_scale = 0
-ch.value_axis.maximum_scale = 5
-ch.value_axis.visible = False
-ch.value_axis.has_major_gridlines = False
-big = text(s, 6.9, 1.3, 5.9, 0.85, [[("46 % → 13 %", {"size": 40, "bold": True, "color": RED})]], anchor="b")
-big2 = text(s, 6.9, 2.15, 5.9, 0.7, "écart M1 − M2 sur K : le désaccord à N = 128 venait surtout de la résolution "
-            "(Thom, Partie B)", size=15, color=DARK)
-m_sh = [card(s, 6.9, 3.05 + i * 1.15, 5.9, 1.02, h_, b_, badge_label=bl, badge_fill=bf, size=13, head_size=14)
+gcap = text(s, 0.45, 1.3, 12.4, 0.4, "Écart relatif entre M1 et M2 sur l'énergie cinétique K, à t = 300",
+            size=15, color=GREY, align="c")
+mesh_cols = []
+for i, (lab, pct, k1, k2) in enumerate([("N = 128", "46 %", "4,36", "2,34"), ("N = 256", "13 %", "4,18", "3,63")]):
+    x = 1.2 + i * 6.25
+    mesh_cols.append((
+        text(s, x, 1.85, 4.7, 0.45, lab, size=20, color=BORD, bold=True, align="c"),
+        text(s, x, 2.3, 4.7, 1.15, [[(pct, {"size": 60, "bold": True, "color": RED})]], align="c", anchor="m"),
+        text(s, x, 3.5, 4.7, 0.75, [[("M1 : K = " + k1 + "·10", {"color": M1C, "bold": True}), sup("−2", color=M1C)],
+                                    [("M2 : K = " + k2 + "·10", {"color": M2C, "bold": True}), sup("−2", color=M2C)]],
+             size=15, align="c", spacing=2)))
+mesh_arrow = arrow(s, 6.45, 2.65, 0.45, 0.55, color=LILAC)
+m_sh = [card(s, 0.45 + i * 6.25, 4.75, 6.05, 1.65, h_, b_, badge_label=bl, badge_fill=bf)
         for i, (bl, bf, h_, b_) in enumerate([
-            ("T", LILAC, "Périodes du même ordre, pas égales", "vers t = 300 : M1 ≈ 1,5, M2 ≈ 2,1 ; aucun régime établi"),
-            ("P", TEAL, "P croît avec N", "singularité des coins (∝ ln N) : comparé à N fixé"),
+            ("M2", M2C, "M2 rejoint M1 en raffinant",
+             "K de M2 : +55 % ; K de M1 : −4 % ⇒ le désaccord à N = 128 venait surtout de la résolution (Thom, Partie B)"),
             ("!", RED, "Aller plus loin ?", "N = 256 jusqu'à t ≳ 1500 : 4 à 8 jours par cas")])]
 anim.apply(s, [
-    {"trigger": "auto", "items": [(gf.shape_id, "wipe_u", 0, 1000, {"bld": "chart"})]},
-    {"trigger": "click", "items": [(big.shape_id, "zoom", 0, 500), (big2.shape_id, "fade", 300, 400)]},
+    {"trigger": "auto", "items": [(gcap.shape_id, "fade", 0, 400)] +
+        [(x.shape_id, "zoom" if j == 1 else "fade", 200 + 900 * i + 150 * j, 500)
+         for i, col in enumerate(mesh_cols) for j, x in enumerate(col)] + [(mesh_arrow.shape_id, "wipe_l", 800, 400)]},
 ] + [{"trigger": "click", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*cd_))]} for cd_ in m_sh])
-notes(s, "À N = 256, jusqu'à t = 300 seulement (19 h pour M1, 38 h pour M2). K de M2 passe de 2,34e-2 à 3,63e-2, celui de "
-         "M1 bouge peu : l'écart entre méthodes passe de 46 % à 13 %. Le désaccord à N = 128 venait donc surtout du manque "
-         "de résolution, en particulier de la formule de Thom. Les périodes sont du même ordre (1,5 et 2,1) mais pas "
-         "égales, et aucun régime n'est établi : chez M2 l'oscillation croît jusqu'à t ≈ 200 puis s'amortit ; chez M1 "
-         "la période raccourcit encore (1,80 → 1,58 → 1,46). P augmente avec N à cause des coins (ln N). Pour connaître "
-         "le régime final à N = 256, il faudrait t ≳ 1500 : 4 à 8 jours de calcul par cas.")
+notes(s, "À N = 256, jusqu'à t = 300 seulement (19 h pour M1, 38 h pour M2). On compare l'énergie cinétique K des deux "
+         "méthodes : à N = 128, K de M2 est 46 % plus faible que celui de M1 ; à N = 256, l'écart tombe à 13 %. C'est "
+         "surtout M2 qui bouge (K passe de 2,34e-2 à 3,63e-2), M1 change peu (4,36e-2 à 4,18e-2). Le désaccord à "
+         "N = 128 venait donc surtout du manque de résolution, en particulier de la formule de Thom. Aucun régime n'est "
+         "établi à t = 300 ; pour connaître le régime final à N = 256, il faudrait t ≳ 1500 : 4 à 8 jours de calcul par "
+         "cas.")
 
 # =============================================================================================
-# 27. Littérature
-s = content_slide("C · Comparaison à Ghia et Erturk (Re = 10 000)")
-pf = pic(s, FIGS / "C_profiles_ghia_erturk.png", 0.35, 1.25, w=8.0)
-pfc = text(s, 0.35, 4.42, 8.0, 0.35, "Profils u(0,5 ; y) et v(x ; 0,5) moyennés sur les 20 derniers temps · "
-           "○ Ghia (257²) · △ Erturk (601²)", size=11, color=GREY)
-cd = CategoryChartData()
-cd.categories = ["M1, 128", "M1, 256", "M2, 128", "M2, 256"]
-cd.add_series("écart", (0.028, 0.044, 0.134, 0.059))
-gf = s.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(8.6), Inches(1.3), Inches(4.2), Inches(3.4), cd)
-ch = gf.chart
-chart_style(ch, "Écart max à Ghia sur u")
-ch.has_legend = False
-pl = ch.plots[0]
-pl.gap_width = 60
-pl.has_data_labels = True
-pl.data_labels.number_format = "0.00"
-pl.data_labels.number_format_is_linked = False
-pl.data_labels.position = XL_LABEL_POSITION.OUTSIDE_END
-pl.data_labels.font.size = Pt(13)
-pl.data_labels.font.bold = True
-pl.data_labels.font.color.rgb = rgb(BORD)
-ser = pl.series[0]
-for i, col in enumerate((M1C, M1C, M2C, M2C)):
-    ser.points[i].format.fill.solid()
-    ser.points[i].format.fill.fore_color.rgb = rgb(col)
-quiet_axes(ch)
-ch.value_axis.minimum_scale = 0
-ch.value_axis.maximum_scale = 0.16
-ch.value_axis.visible = False
-ch.value_axis.has_major_gridlines = False
-l_sh = [card(s, 0.35 + i * 4.18, 4.95, 3.98, 1.5, h_, b_, badge_label=bl, badge_fill=bf, size=13, head_size=15)
-        for i, (bl, bf, h_, b_) in enumerate([
-            ("M1", M1C, "M1 : le plus proche", "0,02 à 0,04 de Ghia et d'Erturk"),
-            ("M2", M2C, "M2, N = 128 : loin", "0,13 à 0,19 bien que stationnaire (Thom) ; ÷ 2,4 à 3,8 à N = 256"),
-            ("!", BORD, "Références stationnaires",
-             [[("au-delà de Re", {}), sub("c"), (" : solutions instables, pas une moyenne en temps", {})]])])]
+# 20. Choix et coût
+s = content_slide("C · Reynolds maximal atteint : 10 000, et pourquoi on s'arrête là")
+stats = [("10 000", [[("au-dessus de tous les Re", {}), sub("c")], "publiés (7400 à 8050)"]),
+         ("11", "calculs, ≈ 95 h au total\nun cœur par cas"),
+         ("38 h", "pour M2, N = 256,\njusqu'à t = 300 seulement")]
+st_shapes = []
+for i, (num, lab) in enumerate(stats):
+    x = 0.5 + i * 4.15
+    a_ = text(s, x, 1.55, 3.95, 0.95, [[(num, {"size": 44, "bold": True, "color": RED})]], align="c", anchor="b")
+    b_ = text(s, x, 2.55, 3.95, 0.8, lab if isinstance(lab, list) else lab.split("\n"), size=15, color=DARK,
+              align="c", spacing=0)
+    st_shapes.append((a_, b_))
+roles = [("Calcul principal", "M1 et M2, N = 128", BORD), ("Erreur en temps", "M2 avec Δt/2", LILAC),
+         ("Contre-exemple", "advection upwind", TEAL), ("Maillage", "N = 256, t ≤ 300", M2C),
+         ("Temps long", "N = 128, t ≤ 1000 et 2000", RED)]
+role_lbl = text(s, 0.5, 4.0, 12, 0.35, "Les 11 calculs, par rôle (départ du repos, Euler explicite, Δt = 0,8 × limite)",
+                size=14, color=GREY, bold=True)
+role_sh = []
+for i, (h_, b_, col) in enumerate(roles):
+    role_sh.append(box(s, 0.5 + i * 2.48, 4.45, 2.3, 1.1, fill=WHITE, line=col, lw=2,
+                       paras=[[(h_, {"bold": True, "size": 15, "color": col})], [(b_, {"size": 13, "color": DARK})]]))
 anim.apply(s, [
-    {"trigger": "auto", "items": [(pf.shape_id, "wipe_l", 0, 1100, {"bld": "pic"}), (pfc.shape_id, "fade", 500, 400)]},
-    {"trigger": "click", "items": [(gf.shape_id, "wipe_u", 0, 900, {"bld": "chart"})]},
-] + [{"trigger": "click", "items": [(x, "rise", 70 * j, 500) for j, x in enumerate(ids(*cd_))]} for cd_ in l_sh])
-notes(s, "Profils médians moyennés sur les 20 derniers temps, comparés à Ghia (257²) et Erturk (601²). M1 est le plus "
-         "proche des références, 0,02 à 0,04, sauf v près de la paroi droite à N = 128 (0,11 à Erturk), corrigé à "
-         "N = 256 (0,03). M2 à N = 128 est loin, 0,13 à 0,19, bien qu'il soit stationnaire : son état stationnaire n'est "
-         "pas celui des références ; c'est l'erreur de Thom vue en Partie B, qui croît comme h√Re. Elle est divisée par "
-         "2,4 à 3,8 à N = 256. Upwind : 0,22 à 0,60. Attention : Ghia et Erturk calculent des solutions stationnaires ; "
-         "au-delà de Re_c, ce sont des solutions instables, que notre moyenne n'a pas à reproduire exactement. Erturk : "
-         "sur 129², calcul périodique à Re = 7500 ; sur 257², stationnaire jusqu'à 12 500 : une partie de "
-         "l'instationnarité sur grille grossière est numérique.")
+    {"trigger": "auto", "items": [(x, k, 250 * i + 150 * j, 500) for i, pr in enumerate(st_shapes)
+                                  for j, (x, k) in enumerate(zip(ids(*pr), ("zoom", "fade")))]},
+    {"trigger": "click", "items": [(role_lbl.shape_id, "fade", 0, 400)] +
+        [(x.shape_id, "rise", 150 + 150 * i, 450) for i, x in enumerate(role_sh)]},
+])
+notes(s, "Re = 10 000 : au-dessus de toutes les valeurs publiées de Re_c (7400 à 8050), et des profils de référence "
+         "existent chez Ghia (257²) et Erturk (601²). Avec l'advection centrée, Δt ≤ 2ν ne dépend pas de N : 1,9 million "
+         "de pas pour t = 300, à N = 128 comme à 256. 11 calculs, environ 95 h sur un cœur chacun, jusqu'à 4 en parallèle ; "
+         "38 h pour M2 à N = 256. Plus haut : la couche limite fait Re^-1/2 = 0,01, soit 1,3 maille à N = 128 ; il faut "
+         "N ∝ √Re et Δt ∝ 1/Re, donc un coût au moins en Re² : Re = 20 000 coûterait 4 fois plus. Les cas longs repartent "
+         "du repos et redonnent exactement les cas courts : calculs reproductibles.")
 
 # =============================================================================================
 # 28. Bilan C
@@ -1560,7 +1624,7 @@ ring_slide(["Merci !"], ["Questions ?"], "Questions : voir la section « À savo
 # =============================================================================================
 # Annexes : diapositives de réserve (déplacées ici à la fin), puis codes épurés de cavity/
 annex = section_slide("Annexes", "Diapositives de réserve pour les questions, puis les codes",
-                      ["Compléments A", "Compléments B", "Compléments C", "Codes épurés"],
+                      ["Méthodes", "Partie A", "Partie B", "Partie C", "Codes épurés"],
                       "Annexes : diapositives retirées de l'exposé de 10 minutes, gardées pour les questions.")
 section_slide("Codes", "cavity/ sans commentaires ni docstrings · numéros de ligne des fichiers d'origine",
               ["common.py", "projection.py (M1)", "psi_omega.py (M2)"],

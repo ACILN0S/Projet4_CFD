@@ -25,9 +25,6 @@ m = s <= 1
 ax.fill_betweenx(y[m], tang[m], true[m], color=LIL, alpha=0.45, lw=0)
 ax.plot(true, y, color=BORD, lw=3, label="vrai profil (convexe)")
 ax.plot(tang, y, color=M2, lw=3, ls="--", label="Thom : profil linéaire")
-ax.annotate("R ≈ (h²/6) ∂²u/∂n² > 0", xy=(0.36, -0.75), xytext=(0.62, -0.62),
-            color=BORD, fontsize=14,
-            arrowprops=dict(arrowstyle="-", color=BORD, lw=1.2))
 ax.set_xlim(-0.02, 1.25); ax.set_ylim(-1.5, 0.3)
 ax.set_xticks([]); ax.set_yticks([])
 for sp in ax.spines.values():
